@@ -30,6 +30,8 @@ The APT list excludes protected, essential, held, required and important package
 
 Run `./packaging/build-deb.sh` on Debian 13 x86-64. The installable file appears in `dist/`. Installing it adds RustOut to the applications menu.
 
+Select an application and click **Open** to launch it. This does not start an uninstall.
+
 When GNOME Software and its AppStream catalog are available, **View in Software** opens the selected app’s verified catalog entry. For Flatpak, the GNOME Software Flatpak plugin is needed.
 
 If no catalog match is available, **Google it** opens a search in your browser. The app name is sent only when you click. The Google G is used to identify the destination (asset from Google FirebaseUI).

@@ -278,6 +278,10 @@ fn build(application: &Application, preference: Preference) {
     action.style_context().add_class("suggested-action");
     bottom.pack_start(&status, true, true, 0);
     bottom.pack_end(&action, false, false, 0);
+    let open = Button::with_label(lang.text("Ouvrir", "Open"));
+    open.set_sensitive(false);
+    open.set_tooltip_text(Some(lang.text("Lancer l’application sélectionnée", "Launch the selected application")));
+    bottom.pack_end(&open, false, false, 0);
     let google = Button::with_label("Google it");
     google.set_no_show_all(true);
     google.set_tooltip_text(Some(lang.text("Rechercher l’application sur Google dans le navigateur", "Search Google for this application in your browser")));
@@ -316,6 +320,7 @@ fn build(application: &Application, preference: Preference) {
     let reload_click = reload.clone();
     refresh.connect_clicked(move |_| reload_click());
     let enabled = action.clone();
+    let open_enabled = open.clone();
     let selected_page = Rc::new(RefCell::new(None::<catalog::Reference>));
     let ticket = Rc::new(Cell::new(0_u64));
     let page_state = selected_page.clone();
@@ -324,6 +329,7 @@ fn build(application: &Application, preference: Preference) {
     let fallback = google.clone();
     list.connect_row_selected(move |_, row| {
         enabled.set_sensitive(row.is_some());
+        open_enabled.set_sensitive(false);
         link.hide();
         fallback.hide();
         *page_state.borrow_mut() = None;
@@ -335,6 +341,7 @@ fn build(application: &Application, preference: Preference) {
             state.apps.get(i).cloned()
         });
         let Some(app) = app else { return };
+        open_enabled.set_sensitive(true);
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || { let _ = send.send(catalog::reference_for(&app)); });
         let (link, fallback, page_state, ticket) =
@@ -366,16 +373,26 @@ fn build(application: &Application, preference: Preference) {
             }
         });
     }
-    let selected = list.clone();
+    let selection = move || {
+        let index = list.selected_row()?.index() as usize;
+        let state = state.borrow();
+        state.apps.get(*state.shown.get(index)?).cloned()
+    };
+    let launch_selection = selection.clone();
+    let open_window = window.downgrade();
+    open.connect_clicked(move |_| {
+        let (Some(app), Some(window)) = (launch_selection(), open_window.upgrade()) else { return };
+        if let Err(message) = backend::launch(&app, lang) {
+            error(&window, &localized!(lang, "Impossible d’ouvrir {} : {message}",
+                "Could not open {}: {message}", app.name), lang);
+        }
+    });
     let action_window = window.clone();
     let after_remove = reload.clone();
     action.connect_clicked(move |_| {
-        let Some(row) = selected.selected_row() else { return };
-        let app = {
-            let state = state.borrow();
-            state.shown.get(row.index() as usize).and_then(|i| state.apps.get(*i)).cloned()
-        };
-        if let Some(app) = app { if show_preview(&action_window, &app, lang) { after_remove(); } }
+        if let Some(app) = selection() {
+            if show_preview(&action_window, &app, lang) { after_remove(); }
+        }
     });
 
     // Keep ownership of the window in GTK; select the search field on start.
@@ -477,7 +494,7 @@ mod confirmation_tests {
         gtk::init().expect("test display must initialize GTK");
         let fixture = App {
             name: "Fixture".into(), id: "fixture".into(), source: backend::Source::Apt,
-            version: "1".into(), icon: String::new(),
+            version: "1".into(), icon: String::new(), desktop_file: None,
         };
         for permitted in [true, false] {
             let result = backend::Preview { details: "Technical APT simulation".into(), permitted, data_paths: Vec::new() };
@@ -542,5 +559,73 @@ mod language_ui_tests {
         while glib::MainContext::default().iteration(false) {}
         assert_eq!(app.windows().len(), 1);
         app.active_window().unwrap().close();
+    }
+}
+
+#[cfg(test)]
+mod open_ui_tests {
+    use super::*;
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, thread, time::Instant};
+
+    #[test]
+    #[ignore = "requires a GTK display and an empty disposable home"]
+    fn open_button_launches_only_the_selected_app() {
+        let home = PathBuf::from(std::env::var_os("RUSTOUT_TEST_HOME")
+            .expect("provide a disposable home"));
+        assert_eq!(home, glib::home_dir());
+        assert!(!home.join(".local").exists());
+        let binary = home.join(".local/bin/rustout-test-fixture");
+        let desktop = home.join(".local/share/applications/rustout-test-fixture.desktop");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::create_dir_all(desktop.parent().unwrap()).unwrap();
+        fs::write(&binary, "#!/bin/sh\nprintf launched > \"$HOME/rustout-test-opened\"\n").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(desktop, format!(
+            "[Desktop Entry]\nType=Application\nName=RustOut Test Fixture\nExec={}\n",
+            binary.display())).unwrap();
+        let marker = home.join("rustout-test-opened");
+
+        gtk::init().unwrap();
+        let app = Application::builder().application_id("fr.andreabeyer.RustOut.OpenTest")
+            .flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+        app.register(gtk::gio::Cancellable::NONE).unwrap();
+        build(&app, Preference::Fr);
+        let window = app.active_window().unwrap();
+        let root = window.child().and_downcast::<gtk::Box>().unwrap();
+        let children = root.children();
+        let search = children[0].clone().downcast::<SearchEntry>().unwrap();
+        let list = children[1].clone().downcast::<ScrolledWindow>().unwrap().child()
+            .and_downcast::<gtk::Viewport>().unwrap().child().and_downcast::<ListBox>().unwrap();
+        let bottom = children[2].clone().downcast::<gtk::Box>().unwrap();
+        let button = |label: &str| bottom.children().into_iter()
+            .filter_map(|widget| widget.downcast::<Button>().ok())
+            .find(|b| b.label().as_deref() == Some(label)).unwrap();
+        let open = button("Ouvrir");
+        let google = button("Google it");
+        let remove = button("Désinstaller");
+        assert!(!open.is_sensitive());
+        search.set_text("RustOut Test Fixture");
+        let wait_until = |ready: &dyn Fn() -> bool| {
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end {
+                while glib::MainContext::default().iteration(false) {}
+                if ready() { return; }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("expected GTK or fixture state did not arrive");
+        };
+        wait_until(&|| list.children().len() == 1);
+        list.select_row(list.row_at_index(0).as_ref());
+        wait_until(&|| google.is_visible() && google.allocation().x() < open.allocation().x()
+            && open.allocation().x() < remove.allocation().x());
+        assert!(open.is_sensitive());
+        assert!(!marker.exists());
+        open.emit_clicked();
+        wait_until(&|| marker.exists());
+        assert_eq!(fs::read_to_string(marker).unwrap(), "launched");
+        assert!(binary.is_file());
+        list.unselect_all();
+        assert!(!open.is_sensitive());
+        window.close();
     }
 }

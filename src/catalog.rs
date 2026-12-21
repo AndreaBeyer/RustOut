@@ -131,7 +131,7 @@ mod tests {
     fn google_fallback_encodes_only_the_app_name_and_linux() {
         let app = App {
             name: "Éditeur & Notes".into(), id: "local/private-directory/app".into(),
-            source: Source::Local, version: "9.0".into(), icon: String::new(),
+            source: Source::Local, version: "9.0".into(), icon: String::new(), desktop_file: None,
         };
         let found = reference_for(&app);
         assert!(matches!(found, Reference::Google(_)));

@@ -1,5 +1,6 @@
 use crate::{i18n::Lang, localized};
-use std::{collections::{BTreeMap, BTreeSet}, fs, path::Path, process::Command};
+use gtk::gio::prelude::*;
+use std::{collections::{BTreeMap, BTreeSet}, fs, path::{Path, PathBuf}, process::Command};
 
 const DPKG: &str = "/usr/bin/dpkg-query";
 const APT: &str = "/usr/bin/apt-get";
@@ -40,6 +41,7 @@ pub struct App {
     pub source: Source,
     pub version: String,
     pub icon: String,
+    pub desktop_file: Option<PathBuf>,
 }
 
 pub struct Preview {
@@ -136,6 +138,7 @@ fn apt_apps() -> Result<Vec<App>, String> {
         if let Some((name, icon)) = desktop_fields(&contents, &lang) {
             found.entry(id.to_owned()).or_insert(App {
                 name, id: id.into(), source: Source::Apt, version: version.into(), icon,
+                desktop_file: Some(path.into()),
             });
         }
     }
@@ -159,7 +162,7 @@ fn read_flatpaks(source: Source) -> Result<Vec<App>, String> {
         let version = cols.next().unwrap_or_default();
         let icon = id.split('/').nth(1).unwrap_or_default().to_owned();
         ref_id(&id).then(|| App {
-            name: name.into(), id, source, version: version.into(), icon,
+            name: name.into(), id, source, version: version.into(), icon, desktop_file: None,
         })
     }).collect())
 }
@@ -176,6 +179,50 @@ pub fn inventory(lang: Lang) -> (Vec<App>, Vec<String>) {
     }
     apps.sort_by_key(|a| (a.name.to_lowercase(), a.source, a.id.clone()));
     (apps, warnings)
+}
+
+fn launch_desktop(path: &Path) -> Result<(), String> {
+    let entry = gtk::gio::DesktopAppInfo::from_filename(path)
+        .ok_or_else(|| path.display().to_string())?;
+    entry.launch(&[], gtk::gio::AppLaunchContext::NONE).map_err(|error| error.to_string())
+}
+
+fn flatpak_launch_args(app: &App) -> Option<Vec<&str>> {
+    if !matches!(app.source, Source::User | Source::System) || !ref_id(&app.id) {
+        return None;
+    }
+    let mut parts = app.id.split('/').skip(1);
+    let (name, arch, branch) = (parts.next()?, parts.next()?, parts.next()?);
+    Some(vec!["run", app.source.flatpak_arg(), "--arch", arch, "--branch", branch, "--", name])
+}
+
+pub(crate) fn spawn_app(mut command: Command) -> Result<(), String> {
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    std::thread::spawn(move || { let _ = child.wait(); });
+    Ok(())
+}
+
+pub fn launch(app: &App, lang: Lang) -> Result<(), String> {
+    let unavailable = || lang.text("Le raccourci de cette application n’est plus disponible.",
+        "This application’s launcher is no longer available.").to_owned();
+    match app.source {
+        Source::Apt => {
+            use std::os::unix::fs::MetadataExt;
+            let path = app.desktop_file.as_deref().filter(|path| {
+                path.parent() == Some(Path::new(APP_DIR))
+                    && path.extension().is_some_and(|ext| ext == "desktop")
+                    && fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.uid() == 0 && meta.mode() & 0o022 == 0)
+            }).ok_or_else(unavailable)?;
+            launch_desktop(path)
+        }
+        Source::Local => crate::local_apps::launch(&app.id, lang),
+        Source::User | Source::System => {
+            let args = flatpak_launch_args(app).ok_or_else(unavailable)?;
+            let mut command = Command::new(FLATPAK);
+            command.args(args);
+            spawn_app(command)
+        }
+    }
 }
 
 fn apt_plan_is_single_for(plan: &str, id: &str, purge: bool) -> bool {
@@ -327,9 +374,23 @@ mod tests {
     }
 
     #[test]
+    fn open_flatpak_preserves_the_scope_arch_and_branch() {
+        let mut app = App {
+            name: "Sample".into(), id: "app/org.example.Sample/x86_64/beta".into(),
+            source: Source::User, version: String::new(), icon: String::new(), desktop_file: None,
+        };
+        assert_eq!(flatpak_launch_args(&app).unwrap(),
+            ["run", "--user", "--arch", "x86_64", "--branch", "beta", "--", "org.example.Sample"]);
+        app.source = Source::System;
+        assert_eq!(flatpak_launch_args(&app).unwrap()[1], "--system");
+        app.id = "app/org.example.Sample/x86_64/--invalid".into();
+        assert!(flatpak_launch_args(&app).is_none());
+    }
+
+    #[test]
     fn interactive_commands_never_purge_or_skip_confirmation() {
         for source in [Source::Apt, Source::User, Source::System] {
-            let app = App { name: "test".into(), id: "sample".into(), source, version: String::new(), icon: String::new() };
+            let app = App { name: "test".into(), id: "sample".into(), source, version: String::new(), icon: String::new(), desktop_file: None };
             let command = terminal_command(&app, false, Lang::En);
             let args: Vec<_> = command.get_args().map(|s| s.to_str().unwrap()).collect();
             for forbidden in ["-y", "--assumeyes", "--assume-yes", "--noninteractive", "--purge", "--autoremove", "--delete-data", "--unused"] {

@@ -107,8 +107,18 @@ pub fn inventory() -> Vec<App> {
     let Some(uid) = uid() else { return Vec::new() };
     entries(&home(), uid).into_iter().map(|(id, entry)| App {
         name: entry.name, id, source: Source::Local, version: String::new(),
-        icon: entry.icon,
+        icon: entry.icon, desktop_file: None,
     }).collect()
+}
+
+pub fn launch(id: &str, lang: Lang) -> Result<(), String> {
+    let home = home();
+    let uid = uid().ok_or_else(|| lang.text("RustOut ne doit pas être exécuté en tant que root.",
+        "Do not run RustOut as root.").to_owned())?;
+    let current = entries(&home, uid);
+    let entry = current.get(id).ok_or_else(|| lang.text("L’installation locale n’est plus détectée.",
+        "The local installation could no longer be found.").to_owned())?;
+    crate::backend::spawn_app(std::process::Command::new(&entry.binary))
 }
 
 fn known_data(home: &Path, entry: &Entry, uid: u32) -> Vec<PathBuf> {

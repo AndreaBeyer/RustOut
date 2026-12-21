@@ -30,6 +30,8 @@ La liste APT masque les paquets protégés, essentiels, gelés, obligatoires ou 
 
 Lance `./packaging/build-deb.sh` sur Debian 13 x86-64. Le fichier installable est produit dans `dist/`. Après installation, RustOut apparaît dans le menu des applications.
 
+Sélectionne une application et clique sur **Ouvrir** pour la lancer. Cela ne lance pas de désinstallation.
+
 Quand la logithèque GNOME et son catalogue AppStream sont disponibles, **Voir dans la logithèque** ouvre la fiche vérifiée de l’application sélectionnée. Le module Flatpak de GNOME Software est nécessaire pour les fiches Flatpak.
 
 Sans fiche dans le catalogue, **Google it** ouvre une recherche dans le navigateur. Seul un clic envoie le nom de l’application à Google. Le G multicolore indique la destination (icône Google FirebaseUI).
