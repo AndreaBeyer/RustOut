@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=RustOut
+GenericName=Application Uninstaller
+GenericName[fr]=Désinstalleur d’applications
+Comment=Find and remove installed Debian and Flatpak apps
+Comment[fr]=Retrouver et désinstaller les applications Debian et Flatpak
+Exec=/usr/bin/rustout
+Icon=rustout
+StartupWMClass=Rustout
+Terminal=false
+Categories=Settings;PackageManager;
+Keywords=Debian;APT;Flatpak;Uninstall;
+Keywords[fr]=Debian;APT;Flatpak;Désinstaller;Suppression;

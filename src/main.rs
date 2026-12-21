@@ -1,10 +1,29 @@
 mod backend;
+mod catalog;
+mod local_apps;
 use backend::App;
 use gtk::prelude::*;
 use gtk::{glib, Align, Application, ApplicationWindow, Button, CheckButton, HeaderBar, IconSize,
           Label, ListBox, ListBoxRow, MessageDialog, MessageType, Orientation, PolicyType, ResponseType,
           ScrolledWindow, SearchEntry, SelectionMode};
-use std::{cell::RefCell, process::ExitCode, rc::Rc};
+use std::{cell::{Cell, RefCell}, process::ExitCode, rc::Rc, time::Duration};
+
+const LIST_ICON_PX: i32 = 32;
+
+fn list_icon(icon: &str) -> gtk::Image {
+    let fallback = "application-x-executable";
+    let icon = if icon.is_empty() || icon.contains('/') {
+        fallback
+    } else {
+        icon
+    };
+    let image = gtk::Image::from_icon_name(Some(icon), IconSize::Dnd);
+    image.set_pixel_size(LIST_ICON_PX);
+    image.set_size_request(LIST_ICON_PX, LIST_ICON_PX);
+    image.set_halign(Align::Center);
+    image.set_valign(Align::Center);
+    image
+}
 
 #[derive(Default)]
 struct State {
@@ -13,13 +32,12 @@ struct State {
     warnings: Vec<String>,
 }
 
-fn populate(state: &mut State, list: &ListBox, search: &SearchEntry, include_packages: &CheckButton,
+fn populate(state: &mut State, list: &ListBox, search: &SearchEntry,
             status: &Label, action: &Button) {
     list.children().iter().for_each(|c| list.remove(c));
     state.shown.clear();
     let query = search.text().to_lowercase();
     for (i, app) in state.apps.iter().enumerate() {
-        if !app.has_launcher && !include_packages.is_active() { continue; }
         if !app.name.to_lowercase().contains(&query) && !app.id.to_lowercase().contains(&query)
             && !app.source.label().to_lowercase().contains(&query) { continue; }
         state.shown.push(i);
@@ -29,10 +47,7 @@ fn populate(state: &mut State, list: &ListBox, search: &SearchEntry, include_pac
         content.set_margin_bottom(9);
         content.set_margin_start(12);
         content.set_margin_end(12);
-        let icon = if app.icon.contains('/') || app.icon.is_empty() {
-            "application-x-executable"
-        } else { app.icon.as_str() };
-        let image = gtk::Image::from_icon_name(Some(icon), IconSize::Dnd);
+        let image = list_icon(&app.icon);
         let app_data = gtk::Box::new(Orientation::Vertical, 3);
         let name = Label::new(Some(&app.name));
         name.set_xalign(0.0);
@@ -68,17 +83,15 @@ fn error(window: &ApplicationWindow, message: &str) {
     dlg.close();
 }
 
-fn show_preview(window: &ApplicationWindow, app: &App) {
-    let result = match backend::preview(app) {
-        Ok(result) => result,
-        Err(message) => { error(window, &message); return; }
-    };
-    let dlg = gtk::Dialog::with_buttons(Some("Vérifier la désinstallation"), Some(window),
-        gtk::DialogFlags::MODAL, &[("Fermer", ResponseType::Cancel)]);
-    dlg.set_default_size(635, 380);
+fn preview_dialog(window: Option<&ApplicationWindow>, app: &App, result: &backend::Preview) -> (gtk::Dialog, CheckButton) {
+    let title = if result.permitted { "Désinstaller cette application ?" }
+        else { "Désinstallation bloquée" };
+    let dlg = gtk::Dialog::with_buttons(Some(title), window, gtk::DialogFlags::MODAL,
+        &[("Annuler", ResponseType::Cancel)]);
+    dlg.set_default_size(580, -1);
     dlg.set_default_response(ResponseType::Cancel);
     if result.permitted {
-        let button = dlg.add_button("Ouvrir la confirmation", ResponseType::Accept);
+        let button = dlg.add_button("Continuer vers la désinstallation", ResponseType::Accept);
         button.style_context().add_class("destructive-action");
     }
     let area = dlg.content_area();
@@ -90,6 +103,44 @@ fn show_preview(window: &ApplicationWindow, app: &App) {
     let summary = Label::new(Some(&format!("{} · {}", app.name, app.source.label())));
     summary.set_xalign(0.0);
     area.pack_start(&summary, false, false, 0);
+    let explanation = if !result.permitted {
+        if app.source == backend::Source::Local { "Ferme cette application avant de la retirer." }
+        else { "Ce paquet ne peut pas être retiré seul ou a été protégé. Rien n’a été désinstallé." }
+    } else if app.source == backend::Source::Local {
+        "RustOut mettra l’exécutable et ses raccourcis à la corbeille. Les autres fichiers ne seront pas touchés."
+    } else if app.source == backend::Source::Apt {
+        "APT a vérifié que seul ce paquet serait retiré. En continuant, Debian demandera tes droits d’administrateur. Le retrait se fera réellement après ta confirmation dans le terminal."
+    } else {
+        "Flatpak ouvrira sa confirmation dans le terminal. Si tu acceptes, l’application sera réellement désinstallée. Ses données sont conservées par défaut."
+    };
+    let explanation = Label::new(Some(explanation));
+    explanation.set_xalign(0.0);
+    explanation.set_line_wrap(true);
+    explanation.set_max_width_chars(60);
+    area.pack_start(&explanation, false, false, 0);
+
+    let data_label = match app.source {
+        backend::Source::Apt => "Supprimer aussi la configuration système du paquet",
+        backend::Source::Local => "Mettre aussi les données locales à la corbeille",
+        _ => "Supprimer aussi les données et les réglages Flatpak",
+    };
+    let data = CheckButton::with_label(data_label);
+    if result.permitted && (app.source != backend::Source::Local || !result.data_paths.is_empty()) {
+        area.pack_start(&data, false, false, 0);
+        let scope = match app.source {
+            backend::Source::Apt => "La purge ne cherche pas dans tes dossiers personnels.".to_owned(),
+            backend::Source::Local => format!("Dossiers concernés :\n{}", result.data_paths.join("\n")),
+            _ => "Cela peut effacer tes préférences, comptes et fichiers internes à l’application.".to_owned(),
+        };
+        let scope = Label::new(Some(&scope));
+        scope.set_xalign(0.0);
+        scope.set_line_wrap(true);
+        scope.set_max_width_chars(60);
+        scope.style_context().add_class("dim-label");
+        area.pack_start(&scope, false, false, 0);
+    }
+
+    let details = gtk::Expander::new(Some("Afficher les détails techniques"));
     let text = gtk::TextView::new();
     text.set_editable(false);
     text.set_cursor_visible(false);
@@ -99,17 +150,60 @@ fn show_preview(window: &ApplicationWindow, app: &App) {
     text.set_top_margin(8);
     text.buffer().expect("text buffer").set_text(&result.details);
     let scroll = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
+    scroll.set_min_content_height(220);
     scroll.add(&text);
-    area.pack_start(&scroll, true, true, 0);
-    gtk::prelude::WidgetExt::show_all(&dlg);
+    details.add(&scroll);
+    area.pack_start(&details, false, false, 0);
+    (dlg, data)
+}
+
+fn confirm_data(window: &ApplicationWindow, app: &App, plan: &backend::Preview) -> bool {
+    let details = match app.source {
+        backend::Source::Apt => "APT supprimera aussi la configuration système de ce paquet. Tes fichiers personnels ne sont pas inclus.".to_owned(),
+        backend::Source::Local => format!("Ces dossiers seront mis à la corbeille :\n{}", plan.data_paths.join("\n")),
+        _ => "Les données, réglages et permissions Flatpak de cette application seront supprimés. Cette opération est irréversible.".to_owned(),
+    };
+    let dlg = MessageDialog::new(Some(window), gtk::DialogFlags::MODAL, MessageType::Warning,
+        gtk::ButtonsType::None, &format!("Supprimer aussi les données de {} ?", app.name));
+    dlg.set_secondary_text(Some(&details));
+    dlg.add_button("Annuler", ResponseType::Cancel);
+    dlg.add_button("Oui, retirer aussi les données", ResponseType::Accept)
+        .style_context().add_class("destructive-action");
+    dlg.set_default_response(ResponseType::Cancel);
     let response = dlg.run();
     dlg.close();
-    if response == ResponseType::Accept && result.permitted {
-        match backend::terminal_command(app).spawn() {
+    response == ResponseType::Accept
+}
+
+fn show_preview(window: &ApplicationWindow, app: &App) -> bool {
+    let result = match backend::preview(app) {
+        Ok(result) => result,
+        Err(message) => { error(window, &message); return false; }
+    };
+    let (dlg, data_check) = preview_dialog(Some(window), app, &result);
+    gtk::prelude::WidgetExt::show_all(&dlg);
+    let response = dlg.run();
+    let data = data_check.is_active();
+    dlg.close();
+    if response != ResponseType::Accept || !result.permitted { return false; }
+    let fresh = match backend::removal_plan(app, data) {
+        Ok(plan) if plan.permitted => plan,
+        Ok(_) => { error(window, "Le plan de retrait a changé. Rien n’a été désinstallé."); return false; }
+        Err(message) => { error(window, &message); return false; }
+    };
+    if data && !confirm_data(window, app, &fresh) { return false; }
+    if app.source == backend::Source::Local {
+        match local_apps::trash(&app.id, data, &fresh) {
+            Ok(()) => return true,
+            Err(message) => error(window, &message),
+        }
+    } else {
+        match backend::terminal_command(app, data).spawn() {
             Ok(mut child) => { std::thread::spawn(move || { let _ = child.wait(); }); }
             Err(message) => error(window, &format!("Impossible d’ouvrir GNOME Terminal : {message}")),
         }
     }
+    false
 }
 
 fn build(application: &Application) {
@@ -130,12 +224,10 @@ fn build(application: &Application) {
     root.set_margin_end(18);
     let search = SearchEntry::new();
     search.set_placeholder_text(Some("Rechercher par nom, paquet ou source…"));
-    let include = CheckButton::with_label("Inclure les paquets APT manuels sans raccourci");
-    include.set_tooltip_text(Some("Par exemple, les outils installés en ligne de commande. Les paquets protégés restent bloqués."));
     root.pack_start(&search, false, false, 0);
-    root.pack_start(&include, false, false, 0);
     let list = ListBox::new();
     list.set_selection_mode(SelectionMode::Single);
+    list.set_activate_on_single_click(false);
     let scroller = ScrolledWindow::new(gtk::Adjustment::NONE, gtk::Adjustment::NONE);
     scroller.set_policy(PolicyType::Never, PolicyType::Automatic);
     scroller.set_shadow_type(gtk::ShadowType::In);
@@ -144,18 +236,34 @@ fn build(application: &Application) {
     let bottom = gtk::Box::new(Orientation::Horizontal, 8);
     let status = Label::new(None);
     status.set_halign(Align::Start);
-    let action = Button::with_label("Vérifier le retrait…");
+    let action = Button::with_label("Désinstaller");
     action.style_context().add_class("suggested-action");
     bottom.pack_start(&status, true, true, 0);
     bottom.pack_end(&action, false, false, 0);
+    let google = Button::with_label("Google it");
+    google.set_no_show_all(true);
+    google.set_tooltip_text(Some("Rechercher l’application sur Google dans le navigateur"));
+    let google_icon = gtk::gdk_pixbuf::PixbufLoader::with_type("svg").ok().and_then(|loader| {
+        loader.set_size(18, 18);
+        loader.write(include_bytes!("../assets/google-g.svg")).ok()?;
+        loader.close().ok()?;
+        loader.pixbuf()
+    }).map(|pixbuf| gtk::Image::from_pixbuf(Some(&pixbuf)))
+      .unwrap_or_else(|| gtk::Image::from_icon_name(Some("system-search-symbolic"), IconSize::Button));
+    google.set_image(Some(&google_icon));
+    google.set_always_show_image(true);
+    bottom.pack_end(&google, false, false, 0);
+    let software = Button::with_label("Voir dans la logithèque");
+    software.set_no_show_all(true);
+    bottom.pack_end(&software, false, false, 0);
     root.pack_end(&bottom, false, false, 0);
     window.add(&root);
 
     let state = Rc::new(RefCell::new(State::default()));
     let render = {
-        let (state, list, search, include, status, action) = (state.clone(), list.clone(),
-              search.clone(), include.clone(), status.clone(), action.clone());
-        move || populate(&mut state.borrow_mut(), &list, &search, &include, &status, &action)
+        let (state, list, search, status, action) = (state.clone(), list.clone(),
+              search.clone(), status.clone(), action.clone());
+        move || populate(&mut state.borrow_mut(), &list, &search, &status, &action)
     };
     let reload = {
         let (state, render) = (state.clone(), render.clone());
@@ -167,22 +275,69 @@ fn build(application: &Application) {
     };
     let typed = render.clone();
     search.connect_search_changed(move |_| typed());
-    include.connect_toggled(move |_| render());
     let reload_click = reload.clone();
     refresh.connect_clicked(move |_| reload_click());
     let enabled = action.clone();
-    list.connect_row_selected(move |_, row| enabled.set_sensitive(row.is_some()));
-    let activate = action.clone();
-    list.connect_row_activated(move |_, _| activate.clicked());
+    let selected_page = Rc::new(RefCell::new(None::<catalog::Reference>));
+    let ticket = Rc::new(Cell::new(0_u64));
+    let page_state = selected_page.clone();
+    let list_state = state.clone();
+    let link = software.clone();
+    let fallback = google.clone();
+    list.connect_row_selected(move |_, row| {
+        enabled.set_sensitive(row.is_some());
+        link.hide();
+        fallback.hide();
+        *page_state.borrow_mut() = None;
+        let current = ticket.get().wrapping_add(1);
+        ticket.set(current);
+        let Some(row) = row else { return };
+        let app = list_state.try_borrow().ok().and_then(|state| {
+            let i = *state.shown.get(row.index() as usize)?;
+            state.apps.get(i).cloned()
+        });
+        let Some(app) = app else { return };
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = send.send(catalog::reference_for(&app)); });
+        let (link, fallback, page_state, ticket) =
+            (link.clone(), fallback.clone(), page_state.clone(), ticket.clone());
+        glib::timeout_add_local(Duration::from_millis(40), move || {
+            if ticket.get() != current { return glib::ControlFlow::Break; }
+            match receive.try_recv() {
+                Ok(reference) => {
+                    match &reference {
+                        catalog::Reference::Software(_) => link.show(),
+                        catalog::Reference::Google(_) => fallback.show(),
+                    }
+                    *page_state.borrow_mut() = Some(reference);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return glib::ControlFlow::Continue,
+                _ => {}
+            }
+            glib::ControlFlow::Break
+        });
+    });
+    for button in [&software, &google] {
+        let store_window = window.clone();
+        let selection = selected_page.clone();
+        button.connect_clicked(move |_| {
+            if let Some(reference) = selection.borrow().as_ref() {
+                if let Err(message) = reference.open() {
+                    error(&store_window, &format!("Impossible d’ouvrir la fiche ou la recherche : {message}"));
+                }
+            }
+        });
+    }
     let selected = list.clone();
     let action_window = window.clone();
+    let after_remove = reload.clone();
     action.connect_clicked(move |_| {
         let Some(row) = selected.selected_row() else { return };
         let app = {
             let state = state.borrow();
             state.shown.get(row.index() as usize).and_then(|i| state.apps.get(*i)).cloned()
         };
-        if let Some(app) = app { show_preview(&action_window, &app); }
+        if let Some(app) = app { if show_preview(&action_window, &app) { after_remove(); } }
     });
 
     // Keep ownership of the window in GTK; select the search field on start.
@@ -209,6 +364,26 @@ fn main() -> ExitCode {
             }
             for warning in warnings { eprintln!("{warning}"); }
         }
+        [flag, id] if flag == "--reference" => {
+            let (apps, _) = backend::inventory();
+            let matches: Vec<_> = apps.into_iter().filter(|a| a.id == *id).collect();
+            if let [app] = matches.as_slice() {
+                println!("{}", catalog::reference_for(app).destination());
+                return ExitCode::SUCCESS;
+            }
+            return ExitCode::from(2);
+        }
+        [flag, id] if flag == "--catalog" => {
+            let (apps, _) = backend::inventory();
+            let matches: Vec<_> = apps.into_iter().filter(|a| a.id == *id).collect();
+            if let [app] = matches.as_slice() {
+                if let Some(page) = catalog::page_for(app) {
+                    println!("{}", page.argument());
+                    return ExitCode::SUCCESS;
+                }
+            }
+            return ExitCode::from(2);
+        }
         [flag, id] if flag == "--preview" => {
             let (apps, _) = backend::inventory();
             let matches: Vec<_> = apps.into_iter().filter(|a| a.id == *id).collect();
@@ -229,7 +404,59 @@ fn main() -> ExitCode {
             return if app.run_with_args(&["rustout"]) == glib::ExitCode::SUCCESS { ExitCode::SUCCESS }
                 else { ExitCode::FAILURE };
         }
-        _ => { eprintln!("Usage : rustout [--version | --list | --preview IDENTIFIANT]"); return ExitCode::FAILURE; }
+        _ => { eprintln!("Usage : rustout [--version | --list | --preview IDENTIFIANT | --catalog IDENTIFIANT | --reference IDENTIFIANT]"); return ExitCode::FAILURE; }
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn list_icons_share_the_same_logical_size() {
+        gtk::init().expect("test display must initialize GTK");
+        for name in ["folder", "application-x-executable", "package-x-generic", ""] {
+            let image = list_icon(name);
+            image.show();
+            assert_eq!(image.pixel_size(), LIST_ICON_PX);
+            assert_eq!(image.preferred_width(), (LIST_ICON_PX, LIST_ICON_PX));
+            assert_eq!(image.preferred_height(), (LIST_ICON_PX, LIST_ICON_PX));
+        }
+    }
+}
+
+#[cfg(test)]
+mod confirmation_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display"]
+    fn technical_preview_stays_collapsed_and_blocked_plans_have_no_action() {
+        gtk::init().expect("test display must initialize GTK");
+        let fixture = App {
+            name: "Fixture".into(), id: "fixture".into(), source: backend::Source::Apt,
+            version: "1".into(), icon: String::new(),
+        };
+        for permitted in [true, false] {
+            let result = backend::Preview { details: "Technical APT simulation".into(), permitted, data_paths: Vec::new() };
+            let (dialog, data) = preview_dialog(None, &fixture, &result);
+            assert!(!data.is_active());
+            assert_eq!(dialog.widget_for_response(ResponseType::Accept).is_some(), permitted);
+            let area = dialog.content_area();
+            let expander = area.children().into_iter()
+                .find_map(|child| child.downcast::<gtk::Expander>().ok())
+                .expect("technical details section exists");
+            assert!(!expander.is_expanded());
+            let labels: Vec<_> = area.children().into_iter()
+                .filter_map(|child| child.downcast::<Label>().ok())
+                .map(|label| label.text().to_string()).collect();
+            assert!(labels.iter().all(|label| !label.contains("simulation")));
+            if permitted {
+                assert!(labels.iter().any(|label| label.contains("réellement après ta confirmation")));
+            }
+            dialog.close();
+        }
+    }
 }
