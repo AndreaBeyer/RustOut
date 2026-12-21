@@ -2,6 +2,7 @@ mod backend;
 mod catalog;
 mod local_apps;
 mod i18n;
+mod theme;
 use i18n::{Lang, Preference};
 use backend::App;
 use gtk::prelude::*;
@@ -88,6 +89,7 @@ fn populate(state: &mut State, list: &ListBox, search: &SearchEntry,
 fn error(window: &ApplicationWindow, message: &str, lang: Lang) {
     let dlg = MessageDialog::new(Some(window), gtk::DialogFlags::MODAL, MessageType::Error,
                                  gtk::ButtonsType::None, message);
+    dlg.style_context().add_class("rustout-dialog");
     dlg.add_button(lang.text("Fermer", "Close"), ResponseType::Close);
     dlg.run();
     dlg.close();
@@ -98,6 +100,7 @@ fn preview_dialog(window: Option<&ApplicationWindow>, app: &App, result: &backen
         else { lang.text("Désinstallation bloquée", "Uninstallation blocked") };
     let dlg = gtk::Dialog::with_buttons(Some(title), window, gtk::DialogFlags::MODAL,
         &[(lang.text("Annuler", "Cancel"), ResponseType::Cancel)]);
+    dlg.style_context().add_class("rustout-dialog");
     dlg.set_default_size(580, -1);
     dlg.set_default_response(ResponseType::Cancel);
     if result.permitted {
@@ -175,6 +178,7 @@ fn confirm_data(window: &ApplicationWindow, app: &App, plan: &backend::Preview, 
     };
     let dlg = MessageDialog::new(Some(window), gtk::DialogFlags::MODAL, MessageType::Warning,
         gtk::ButtonsType::None, &localized!(lang, "Supprimer aussi les données de {} ?", "Also remove data for {}?", app.name));
+    dlg.style_context().add_class("rustout-dialog");
     dlg.set_secondary_text(Some(&details));
     dlg.add_button(lang.text("Annuler", "Cancel"), ResponseType::Cancel);
     dlg.add_button(lang.text("Oui, retirer aussi les données", "Yes, also remove the data"), ResponseType::Accept)
@@ -220,6 +224,7 @@ fn build(application: &Application, preference: Preference) {
     let lang = preference.language();
     let window = ApplicationWindow::builder().application(application).title("RustOut")
         .default_width(780).default_height(610).build();
+    window.style_context().add_class("rustout-window");
     let header = HeaderBar::new();
     header.set_title(Some("RustOut"));
     header.set_subtitle(Some(lang.text("Désinstalleur Linux", "Linux Uninstaller")));
@@ -457,6 +462,7 @@ fn main() -> ExitCode {
         [] => {
             let app = Application::builder().application_id("fr.andreabeyer.RustOut")
                 .flags(gtk::gio::ApplicationFlags::NON_UNIQUE).build();
+            app.connect_startup(theme::install);
             app.connect_activate(move |app| build(app, Preference::load()));
             return if app.run_with_args(&["rustout"]) == glib::ExitCode::SUCCESS { ExitCode::SUCCESS }
                 else { ExitCode::FAILURE };

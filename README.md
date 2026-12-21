@@ -4,6 +4,7 @@
 Find installed applications even when the software center misses them. RustOut is a small Rust/GTK desktop uninstaller for Debian. [Lire en français](README.fr.md)
 
 The interface follows your system language (French or English). To override it, choose **Français** or **English** in the top bar. RustOut remembers your choice.
+On GNOME, RustOut switches to its carbon-and-copper theme when the system is set to dark. The light theme remains unchanged.
 ## What it does
 
 - Lists manually installed APT applications with a visible desktop shortcut, Flatpak applications from system and per-user installations, and recognized local installations. APT packages without a shortcut are never listed.

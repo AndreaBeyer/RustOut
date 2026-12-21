@@ -1,0 +1,72 @@
+/* Carbon and copper, inspired by the RustOut shredder. */
+.rustout-window,
+.rustout-dialog {
+  background-color: #111116;
+  color: #f2eff4;
+}
+
+.rustout-window headerbar,
+.rustout-dialog headerbar {
+  background-image: linear-gradient(to bottom, #26232a, #1d1b22);
+  border-bottom: 1px solid #39333e;
+  color: #f2eff4;
+  box-shadow: none;
+}
+
+.rustout-window headerbar .title { color: #f8f3f5; }
+.rustout-window headerbar .subtitle { color: #c9bec9; }
+
+.rustout-window entry,
+.rustout-window scrolledwindow.frame {
+  background-color: #18171e;
+  color: #f2eff4;
+  border: 1px solid #3b3541;
+  border-radius: 9px;
+}
+
+.rustout-window entry:focus { border-color: #ee9b70; }
+.rustout-window entry selection { background-color: #efab84; color: #1b1110; }
+.rustout-window list { background-color: #18171e; color: #f2eff4; }
+.rustout-window row {
+  border-bottom: 1px solid #292630;
+  color: #f2eff4;
+}
+.rustout-window row:hover { background-color: #27232d; }
+.rustout-window row:selected {
+  background-color: #412e2b;
+  box-shadow: inset 3px 0 #f2a47d;
+  color: #fff5ef;
+}
+
+.rustout-window .dim-label,
+.rustout-dialog .dim-label { color: #c3b9c9; opacity: 1; }
+.rustout-window row:selected .dim-label { color: #ead2c8; }
+
+.rustout-window button:not(.titlebutton),
+.rustout-dialog button:not(.titlebutton) {
+  background-image: none;
+  background-color: #25222c;
+  border: 1px solid #49414f;
+  border-radius: 7px;
+  color: #f2eff4;
+  box-shadow: none;
+  text-shadow: none;
+}
+.rustout-window button:not(.titlebutton):hover,
+.rustout-dialog button:not(.titlebutton):hover { background-color: #332c39; }
+.rustout-window button:focus,
+.rustout-dialog button:focus { outline-color: #f2a47d; }
+.rustout-window button.suggested-action,
+.rustout-dialog button.destructive-action {
+  background-color: #f2a47d;
+  border-color: #f2a47d;
+  color: #281911;
+}
+.rustout-window button.suggested-action:hover,
+.rustout-dialog button.destructive-action:hover { background-color: #ffba97; }
+.rustout-window button:not(.titlebutton):disabled,
+.rustout-dialog button:not(.titlebutton):disabled {
+  background-color: #211f27;
+  border-color: #342f3b;
+  color: #96909e;
+}
