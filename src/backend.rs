@@ -191,9 +191,9 @@ fn flatpak_launch_args(app: &App) -> Option<Vec<&str>> {
     if !matches!(app.source, Source::User | Source::System) || !ref_id(&app.id) {
         return None;
     }
-    let mut parts = app.id.split('/').skip(1);
-    let (name, arch, branch) = (parts.next()?, parts.next()?, parts.next()?);
-    Some(vec!["run", app.source.flatpak_arg(), "--arch", arch, "--branch", branch, "--", name])
+    // Flatpak accepts the complete installed ref as one argument. This keeps
+    // architecture and branch exact without ambiguities in option parsing.
+    Some(vec!["run", app.source.flatpak_arg(), "--", &app.id])
 }
 
 pub(crate) fn spawn_app(mut command: Command) -> Result<(), String> {
@@ -380,11 +380,28 @@ mod tests {
             source: Source::User, version: String::new(), icon: String::new(), desktop_file: None,
         };
         assert_eq!(flatpak_launch_args(&app).unwrap(),
-            ["run", "--user", "--arch", "x86_64", "--branch", "beta", "--", "org.example.Sample"]);
+            ["run", "--user", "--", "app/org.example.Sample/x86_64/beta"]);
         app.source = Source::System;
         assert_eq!(flatpak_launch_args(&app).unwrap()[1], "--system");
         app.id = "app/org.example.Sample/x86_64/--invalid".into();
         assert!(flatpak_launch_args(&app).is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the Flatpak executable"]
+    fn flatpak_cli_accepts_the_exact_ref_in_each_scope() {
+        for source in [Source::User, Source::System] {
+            let app = App {
+                name: "Nonexistent fixture".into(),
+                id: "app/fr.andreabeyer.RustOut.NonexistentFixture/x86_64/rustout-test".into(),
+                source, version: String::new(), icon: String::new(), desktop_file: None,
+            };
+            let output = Command::new(FLATPAK).env("LC_ALL", "C")
+                .args(flatpak_launch_args(&app).unwrap()).output().unwrap();
+            assert!(!output.status.success());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(&format!("{} not installed", app.id)), "{stderr}");
+        }
     }
 
     #[test]
