@@ -1,0 +1,8 @@
+[package]
+name = "rustout"
+version = "0.1.0"
+edition = "2021"
+description = "Désinstalleur graphique Debian : applications APT et Flatpak"
+
+[dependencies]
+gtk = "=0.18.2"
