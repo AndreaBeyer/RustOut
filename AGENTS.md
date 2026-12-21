@@ -4,7 +4,7 @@ RustOut is a public Rust/GTK desktop app for Debian. It helps people find and re
 
 ## Language and structure
 
-- Use English for identifiers, comments, test names, commit subjects, branch names and the reference README. French UI copy and a French README are intentional; keep user-visible translations consistent and do not mix languages within a message.
+- Use English for identifiers, comments, test names, commit subjects, branch names and the reference README. The interface and READMEs support French and English. Keep both versions of user-visible strings in sync; use the language helpers in `src/i18n.rs`.
 - `src/backend.rs` detects packages, validates identifiers, simulates APT removals and constructs package-manager commands. `src/main.rs` owns the GTK UI, user confirmation and read-only CLI. `src/local_apps.rs` limits manual removal to owned local binaries, validated shortcuts, and allowlisted data moved to the trash.
 - Do not give parsing code access to the removal path. Keep command construction separate from UI rendering, and keep the app itself unprivileged.
 

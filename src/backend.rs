@@ -1,3 +1,4 @@
+use crate::{i18n::Lang, localized};
 use std::{collections::{BTreeMap, BTreeSet}, fs, path::Path, process::Command};
 
 const DPKG: &str = "/usr/bin/dpkg-query";
@@ -14,12 +15,12 @@ pub enum Source {
 }
 
 impl Source {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: Lang) -> &'static str {
         match self {
             Self::Apt => "APT · Debian",
-            Self::User => "Flatpak · utilisateur",
-            Self::System => "Flatpak · système",
-            Self::Local => "Installation locale",
+            Self::User => lang.text("Flatpak · utilisateur", "Flatpak · user"),
+            Self::System => lang.text("Flatpak · système", "Flatpak · system"),
+            Self::Local => lang.text("Installation locale", "Local installation"),
         }
     }
 
@@ -163,14 +164,14 @@ fn read_flatpaks(source: Source) -> Result<Vec<App>, String> {
     }).collect())
 }
 
-pub fn inventory() -> (Vec<App>, Vec<String>) {
+pub fn inventory(lang: Lang) -> (Vec<App>, Vec<String>) {
     let mut apps = crate::local_apps::inventory();
     let mut warnings = Vec::new();
     for (source, result) in [(Source::Apt, apt_apps()),
         (Source::User, read_flatpaks(Source::User)), (Source::System, read_flatpaks(Source::System))] {
         match result {
             Ok(items) => apps.extend(items),
-            Err(error) => warnings.push(format!("{} : {error}", source.label())),
+            Err(error) => warnings.push(format!("{} : {error}", source.label(lang))),
         }
     }
     apps.sort_by_key(|a| (a.name.to_lowercase(), a.source, a.id.clone()));
@@ -196,8 +197,8 @@ fn apt_remove_args(id: &str, purge: bool) -> Vec<&str> {
          if purge { "purge" } else { "remove" }, "--", id]
 }
 
-pub fn preview(app: &App) -> Result<Preview, String> {
-    removal_plan(app, false)
+pub fn preview(app: &App, lang: Lang) -> Result<Preview, String> {
+    removal_plan(app, false, lang)
 }
 
 fn flatpak_data_is_exclusive(app: &App) -> Result<bool, String> {
@@ -207,46 +208,50 @@ fn flatpak_data_is_exclusive(app: &App) -> Result<bool, String> {
     Ok(all.lines().filter(|line| line.trim() == name).count() == 1)
 }
 
-pub fn removal_plan(app: &App, data: bool) -> Result<Preview, String> {
+pub fn removal_plan(app: &App, data: bool, lang: Lang) -> Result<Preview, String> {
     match app.source {
         Source::Local => {
-            let (details, paths, permitted) = crate::local_apps::preview(&app.id)?;
+            let (details, paths, permitted) = crate::local_apps::preview(&app.id, lang)?;
             Ok(Preview { details, data_paths: paths.iter().map(|p| p.display().to_string()).collect(), permitted })
         }
         Source::Apt => {
-            if !pkg_id(&app.id) { return Err("Nom de paquet invalide.".into()); }
+            if !pkg_id(&app.id) { return Err(lang.text("Nom de paquet invalide.", "Invalid package name.").into()); }
             let state = read(DPKG, &["-W", &format!("-f={DPKG_STATE}"), "--", &app.id])?;
             let fields: Vec<_> = state.split('\t').collect();
             if !matches!(fields.as_slice(), [status, essential, protected, priority, section]
                 if apt_policy_allows(status, essential, protected, priority, section))
             {
-                return Ok(Preview { details: "Paquet absent ou protégé : retrait indisponible.".into(), permitted: false, data_paths: Vec::new() });
+                return Ok(Preview { details: lang.text("Paquet absent ou protégé : retrait indisponible.", "This package is missing or protected and cannot be removed.").into(), permitted: false, data_paths: Vec::new() });
             }
             let args = ["--simulate"].into_iter().chain(apt_remove_args(&app.id, data)).collect::<Vec<_>>();
             let raw = read(APT, &args)?;
             let permitted = apt_plan_is_single_for(&raw, &app.id, data);
-            let intro = if permitted && data { "La simulation APT purge uniquement ce paquet." }
-                else if permitted { "La simulation APT retire uniquement ce paquet." }
-                else { "Le retrait est bloqué : la simulation ne retire pas uniquement ce paquet." };
+            let intro = if permitted && data { lang.text("La simulation APT purge uniquement ce paquet.", "The APT preview would purge only this package.") }
+                else if permitted { lang.text("La simulation APT retire uniquement ce paquet.", "The APT preview would remove only this package.") }
+                else { lang.text("Le retrait est bloqué : la simulation ne retire pas uniquement ce paquet.", "Removal is blocked: the preview would not remove just this package.") };
             Ok(Preview { details: format!("{intro}\n\n{raw}"), permitted, data_paths: Vec::new() })
         }
         source => {
-            if !ref_id(&app.id) { return Err("Référence Flatpak invalide.".into()); }
+            if !ref_id(&app.id) { return Err(lang.text("Référence Flatpak invalide.", "Invalid Flatpak ref.").into()); }
             let installed = read(FLATPAK, &["info", source.flatpak_arg(), "--show-ref", &app.id])?;
             if installed.trim() != app.id {
-                return Err("La référence Flatpak installée ne correspond pas à la sélection.".into());
+                return Err(lang.text("La référence Flatpak installée ne correspond pas à la sélection.", "The installed Flatpak ref does not match the selection.").into());
             }
             if data && !flatpak_data_is_exclusive(app)? {
-                return Err("Les données sont partagées avec une autre installation de cette application. Retire l’application sans cocher la suppression des données.".into());
+                return Err(lang.text("Les données sont partagées avec une autre installation de cette application. Retire l’application sans cocher la suppression des données.", "Another installation of this app shares its data. Uninstall without selecting data removal.").into());
             }
-            Ok(Preview { details: format!("Application ciblée : {}\nInstallation : {}\n\nFlatpak présentera sa confirmation. Les données de l’application et les environnements partagés ne sont pas supprimés par ce lanceur.", app.id, source.label()), permitted: true, data_paths: Vec::new() })
+            let details = localized!(lang,
+                "Application ciblée : {}\nInstallation : {}\n\nFlatpak présentera sa confirmation dans le terminal.",
+                "Target application: {}\nInstallation: {}\n\nFlatpak will ask for confirmation in the terminal.",
+                app.id, source.label(lang));
+            Ok(Preview { details, permitted: true, data_paths: Vec::new() })
         }
     }
 }
 
-pub fn terminal_command(app: &App, data: bool) -> Command {
+pub fn terminal_command(app: &App, data: bool, lang: Lang) -> Command {
     let mut cmd = Command::new("/usr/bin/gnome-terminal");
-    cmd.args(["--wait", "--title=Désinstallation", "--"]);
+    cmd.args(["--wait", lang.text("--title=Désinstallation", "--title=Uninstallation"), "--"]);
     match app.source {
         Source::Apt => {
             cmd.args(["/usr/bin/pkexec", APT]).args(apt_remove_args(&app.id, data));
@@ -325,7 +330,7 @@ mod tests {
     fn interactive_commands_never_purge_or_skip_confirmation() {
         for source in [Source::Apt, Source::User, Source::System] {
             let app = App { name: "test".into(), id: "sample".into(), source, version: String::new(), icon: String::new() };
-            let command = terminal_command(&app, false);
+            let command = terminal_command(&app, false, Lang::En);
             let args: Vec<_> = command.get_args().map(|s| s.to_str().unwrap()).collect();
             for forbidden in ["-y", "--assumeyes", "--assume-yes", "--noninteractive", "--purge", "--autoremove", "--delete-data", "--unused"] {
                 assert!(!args.contains(&forbidden));

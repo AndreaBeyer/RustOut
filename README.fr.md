@@ -3,6 +3,7 @@
 
 Retrouve les logiciels installés que la logithèque ne montre pas. RustOut est un désinstalleur Debian avec une interface GTK, écrit en Rust. [Read in English](README.md)
 
+L’interface suit la langue du système (français ou anglais). Pour la changer, choisis **Français** ou **English** dans la barre du haut. RustOut garde ton choix.\n
 ## Ce que fait RustOut
 
 - Liste les applications APT marquées manuelles et dotées d’un raccourci visible, les applications Flatpak (pour toi ou pour tout le système) et les installations locales reconnues. Les paquets APT sans raccourci ne sont jamais affichés.

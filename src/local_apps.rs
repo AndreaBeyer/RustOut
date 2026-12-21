@@ -1,3 +1,4 @@
+use crate::{i18n::Lang, localized};
 use gtk::gio::prelude::*;
 use std::collections::BTreeMap;
 use std::fs;
@@ -144,33 +145,33 @@ fn is_running(binary: &Path) -> bool {
     })
 }
 
-fn plan(home: &Path, entry: &Entry, uid: u32) -> (String, Vec<PathBuf>, bool) {
+fn plan(home: &Path, entry: &Entry, uid: u32, lang: Lang) -> (String, Vec<PathBuf>, bool) {
     let running = is_running(&entry.binary) ||
         (entry.binary == home.join(ZED_CLI) && is_running(&home.join(ZED_EDITOR)));
     let files = app_files(home, entry, uid).iter()
         .map(|(p, _)| p.display().to_string()).collect::<Vec<_>>().join("\n");
-    (format!("Fichiers prévus pour la corbeille :\n{files}"),
+    (localized!(lang, "Fichiers prévus pour la corbeille :\n{files}", "Files to move to the trash:\n{files}"),
         known_data(home, entry, uid), !running)
 }
 
-pub fn preview(id: &str) -> Result<(String, Vec<PathBuf>, bool), String> {
+pub fn preview(id: &str, lang: Lang) -> Result<(String, Vec<PathBuf>, bool), String> {
     let home = home();
-    let uid = uid().ok_or("RustOut ne doit pas être exécuté en tant que root.")?;
+    let uid = uid().ok_or(lang.text("RustOut ne doit pas être exécuté en tant que root.", "Do not run RustOut as root."))?;
     let current = entries(&home, uid);
-    let entry = current.get(id).ok_or("L’installation locale n’est plus détectée.")?;
-    Ok(plan(&home, entry, uid))
+    let entry = current.get(id).ok_or(lang.text("L’installation locale n’est plus détectée.", "The local installation could no longer be found."))?;
+    Ok(plan(&home, entry, uid, lang))
 }
 
-pub fn trash(id: &str, data: bool, confirmed: &crate::backend::Preview) -> Result<(), String> {
+pub fn trash(id: &str, data: bool, confirmed: &crate::backend::Preview, lang: Lang) -> Result<(), String> {
     let home = home();
-    let uid = uid().ok_or("RustOut ne doit pas être exécuté en tant que root.")?;
+    let uid = uid().ok_or(lang.text("RustOut ne doit pas être exécuté en tant que root.", "Do not run RustOut as root."))?;
     let current = entries(&home, uid);
-    let entry = current.get(id).ok_or("L’installation locale n’est plus détectée.")?;
-    let (details, data_paths, permitted) = plan(&home, entry, uid);
-    if !permitted { return Err("Ferme cette application avant de la retirer.".into()); }
+    let entry = current.get(id).ok_or(lang.text("L’installation locale n’est plus détectée.", "The local installation could no longer be found."))?;
+    let (details, data_paths, permitted) = plan(&home, entry, uid, lang);
+    if !permitted { return Err(lang.text("Ferme cette application avant de la retirer.", "Close this application before uninstalling it.").into()); }
     let listed_paths = data_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>();
     if details != confirmed.details || (data && listed_paths != confirmed.data_paths) {
-        return Err("Les fichiers ont changé. Rouvre la confirmation avant de continuer.".into());
+        return Err(lang.text("Les fichiers ont changé. Rouvre la confirmation avant de continuer.", "The files have changed. Reopen the confirmation before continuing.").into());
     }
     let mut targets = app_files(&home, entry, uid);
     if data {
@@ -183,10 +184,10 @@ pub fn trash(id: &str, data: bool, confirmed: &crate::backend::Preview) -> Resul
             TargetKind::ZedLink => owned_zed_link(&home, uid),
         };
         if !valid {
-            return Err(format!("Le fichier a changé : {}. Retrait interrompu.", path.display()));
+            return Err(localized!(lang, "Le fichier a changé : {}. Retrait interrompu.", "File changed: {}. Removal stopped.", path.display()));
         }
         gtk::gio::File::for_path(&path).trash(gtk::gio::Cancellable::NONE)
-            .map_err(|error| format!("Impossible de mettre {} à la corbeille : {error}. Les fichiers déjà déplacés restent récupérables dans la corbeille.", path.display()))?;
+            .map_err(|error| localized!(lang, "Impossible de mettre {} à la corbeille : {error}. Les fichiers déjà déplacés restent récupérables dans la corbeille.", "Could not move {} to the trash: {error}. Files already moved can be recovered from the trash.", path.display()))?;
     }
     Ok(())
 }
