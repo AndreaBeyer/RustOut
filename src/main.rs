@@ -122,7 +122,7 @@ fn preview_dialog(window: Option<&ApplicationWindow>, app: &App, result: &backen
     } else if app.source == backend::Source::Local {
         lang.text("RustOut mettra l’exécutable et ses raccourcis à la corbeille. Les autres fichiers ne seront pas touchés.", "RustOut will move the application files and their shortcuts to the trash. Other files will not be touched.")
     } else if app.source == backend::Source::Apt {
-        lang.text("APT a vérifié que seul ce paquet serait retiré. En continuant, Debian demandera tes droits d’administrateur. Le retrait se fera réellement après ta confirmation dans le terminal.", "APT verified that only this package would be removed. Debian will ask for administrator permission. The package will be removed only after you confirm in the terminal.")
+        lang.text("APT a vérifié que seul ce paquet serait retiré. En continuant, le système demandera tes droits d’administrateur. Le retrait se fera réellement après ta confirmation dans le terminal.", "APT verified that only this package would be removed. The system will ask for administrator permission. The package will be removed only after you confirm in the terminal.")
     } else {
         lang.text("Flatpak ouvrira sa confirmation dans le terminal. Si tu acceptes, l’application sera réellement désinstallée. Ses données sont conservées par défaut.", "Flatpak will ask for confirmation in the terminal. The application will be uninstalled only if you confirm. Its data is kept by default.")
     };
@@ -521,8 +521,10 @@ mod confirmation_tests {
                 let labels: Vec<_> = area.children().into_iter()
                     .filter_map(|child| child.downcast::<Label>().ok())
                     .map(|label| label.text().to_string()).collect();
-                assert!(labels.iter().all(|label| !label.contains("simulation")));
+                assert!(labels.iter().all(|label| !label.contains("simulation") && !label.contains("Debian")));
+                assert!(labels.iter().any(|label| label == "Fixture · APT"));
                 if permitted {
+                    assert!(labels.iter().any(|label| label.contains(lang.text("le système demandera tes droits", "The system will ask for administrator permission"))));
                     assert!(labels.iter().any(|label| label.contains(lang.text("réellement après ta confirmation", "only after you confirm"))));
                 }
                 dialog.close();

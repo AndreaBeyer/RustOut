@@ -1,7 +1,7 @@
 # RustOut
 <img src="packaging/rustout.svg" alt="" width="96">
 
-Retrouve les logiciels installés que la logithèque ne montre pas. RustOut est un désinstalleur Debian avec une interface GTK, écrit en Rust. [Read in English](README.md)
+Retrouve les logiciels installés que la logithèque ne montre pas. RustOut est un désinstalleur pour Debian, Ubuntu et les distributions dérivées de l’une ou de l’autre, avec une interface GTK écrite en Rust. [Read in English](README.md)
 
 L’interface suit la langue du système (français ou anglais). Pour la changer, choisis **Français** ou **English** dans la barre du haut. RustOut garde ton choix.\n
 Sur GNOME, RustOut adopte un thème graphite et cuivre quand le système passe en mode sombre. Le mode clair reste inchangé.
@@ -15,7 +15,7 @@ La simulation APT ne verrouille pas le système : relis aussi la confirmation fi
 
 ## Compiler et lancer
 
-Testé sur Debian 13. Il faut Rust, `libgtk-3-dev` et `pkg-config` pour la compilation, ainsi que `python3-apt` pour filtrer les paquets APT. Le retrait utilise GNOME Terminal et Polkit (`pkexec`) ; pour les Flatpak, installe aussi `flatpak`.
+Testé sur Debian 13 ; Ubuntu et les autres distributions dérivées n’ont pas encore été testées individuellement. Il faut Rust, `libgtk-3-dev` et `pkg-config` pour la compilation, ainsi que `python3-apt` pour filtrer les paquets APT. Le retrait utilise GNOME Terminal et Polkit (`pkexec`) ; pour les Flatpak, installe aussi `flatpak`.
 
 ```sh
 cargo test --locked
@@ -26,10 +26,12 @@ Les commandes facultatives `--list` et `--preview IDENTIFIANT` ne désinstallent
 
 La liste APT masque les paquets protégés, essentiels, gelés, obligatoires ou importants, les métapaquets et ceux qui ne peuvent pas être retirés seuls. Une nouvelle simulation APT est faite avant confirmation.
 
-## Paquet Debian
-[Télécharger le dernier .deb pour Debian 13 x86-64](https://github.com/AndreaBeyer/RustOut/releases/latest).
+## Installation (.deb)
+[Télécharger le dernier .deb pour x86-64](https://github.com/AndreaBeyer/RustOut/releases/latest).
 
-Lance `./packaging/build-deb.sh` sur Debian 13 x86-64. Le fichier installable est produit dans `dist/`. Après installation, RustOut apparaît dans le menu des applications.
+Le paquet publié est compilé sous Debian 13 et nécessite glibc 2.39 ou une version plus récente, ainsi que les dépendances déclarées. Les versions plus anciennes de Debian, Ubuntu ou de leurs dérivées peuvent nécessiter une recompilation depuis les sources.
+
+Lance `./packaging/build-deb.sh` sur un système x86-64 compatible basé sur Debian ou Ubuntu. Le fichier installable est produit dans `dist/`. Après installation, RustOut apparaît dans le menu des applications.
 
 Sélectionne une application et clique sur **Ouvrir** pour la lancer. Cela ne lance pas de désinstallation.
 

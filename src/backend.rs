@@ -18,7 +18,7 @@ pub enum Source {
 impl Source {
     pub fn label(self, lang: Lang) -> &'static str {
         match self {
-            Self::Apt => "APT · Debian",
+            Self::Apt => "APT",
             Self::User => lang.text("Flatpak · utilisateur", "Flatpak · user"),
             Self::System => lang.text("Flatpak · système", "Flatpak · system"),
             Self::Local => lang.text("Installation locale", "Local installation"),

@@ -1,6 +1,6 @@
 # AGENTS.md — RustOut
 
-RustOut is a public Rust/GTK desktop app for Debian. It helps people find and remove applications that their software center misses. Prefer the smallest correct, testable change.
+RustOut is a public Rust/GTK desktop app for Debian, Ubuntu and their derivatives. It helps people find and remove applications that their software center misses. Prefer the smallest correct, testable change.
 
 ## Language and structure
 
@@ -24,4 +24,4 @@ Run `cargo fmt --check` when rustfmt is available, `cargo test --locked`, `cargo
 ## Git and documentation
 
 - Use focused Conventional Commits in English (e.g. `fix(flatpak): preserve the installation scope`). Commit, push, merge and release only within the user's authorization. Never force-push or rewrite public history.
-- Keep the README accurate when changing the supported sources, safeguards, build procedure or actual UI. Say which Debian versions have been tested. Do not imply support for AppImage, Snap or other distro package managers until verified.
+- Keep the README accurate when changing the supported sources, safeguards, build procedure or actual UI. Say which distribution versions have actually been tested. Do not imply support for AppImage, Snap or other distro package managers until verified.
